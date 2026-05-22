@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AdaptIQ — KLCC Digital Twin</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #020d08;
+    --surface: #071a10;
+    --surface2: #0c2818;
+    --border: rgba(29,158,117,0.18);
+    --border2: rgba(29,158,117,0.35);
+    --green-bright: #1D9E75;
+    --green-light: #5DCAA5;
+    --green-pale: #9FE1CB;
+    --green-dim: #0F6E56;
+    --green-deep: #085041;
+    --amber: #EF9F27;
+    --amber-dim: #854F0B;
+    --red: #E24B4A;
+    --red-dim: #A32D2D;
+    --text: #d4f0e6;
+    --text-muted: #6aab8e;
+    --text-dim: #2f6b50;
+    --mono: 'Space Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  .root { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 24px;
+    padding-bottom: 20px;
+    border-bottom: 0.5px solid var(--border);
+  }
+  .logo { display: flex; align-items: center; gap: 14px; }
+  .logo-mark {
+    width: 44px; height: 44px;
+    border: 1.5px solid var(--green-bright);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--green-bright);
+    background: rgba(29,158,117,0.08);
+  }
+  .logo-text { line-height: 1.2; }
+  .logo-name { font-size: 22px; font-weight: 800; color: var(--text); letter-spacing: -0.5px; }
+  .logo-sub { font-size: 12px; color: var(--text-muted); font-family: var(--mono); }
+
+  .header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(29,158,117,0.1);
+    border: 0.5px solid var(--border2);
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--green-light);
+  }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green-bright);
+    animation: blink 1.4s infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+  .location-tag { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+
+  /* Layout */
+  .layout { display: grid; grid-template-columns: 1fr 300px; gap: 16px; align-items: start; }
+
+  /* Viewport */
+  .viewport {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    position: relative;
+  }
+  .viewport-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 0.5px solid var(--border);
+    background: var(--surface2);
+  }
+  .vp-label { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .vp-coords { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+
+  #twin-canvas { display: block; width: 100%; }
+
+  /* Metrics bar below canvas */
+  .metrics-bar {
+    display: grid; grid-template-columns: repeat(4,1fr);
+    border-top: 0.5px solid var(--border);
+  }
+  .metric-cell {
+    padding: 12px 14px;
+    border-right: 0.5px solid var(--border);
+  }
+  .metric-cell:last-child { border-right: none; }
+  .metric-lbl { font-family: var(--mono); font-size: 10px; color: var(--text-dim); margin-bottom: 4px; text-transform: uppercase; }
+  .metric-val { font-size: 18px; font-weight: 700; transition: color 0.4s; }
+  .c-ok { color: var(--green-light); }
+  .c-warn { color: var(--amber); }
+  .c-crit { color: var(--red); }
+
+  /* Alert */
+  .alert {
+    margin: 0 16px 14px;
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    display: flex; align-items: center; gap: 8px;
+    transition: all 0.4s;
+    border: 0.5px solid;
+  }
+  .alert.ok { background: rgba(29,158,117,0.08); border-color: rgba(29,158,117,0.3); color: var(--green-pale); }
+  .alert.warn { background: rgba(239,159,39,0.08); border-color: rgba(239,159,39,0.3); color: #FAC775; }
+  .alert.crit { background: rgba(226,75,74,0.08); border-color: rgba(226,75,74,0.3); color: #F7C1C1; }
+  .alert-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .alert.ok .alert-dot { background: var(--green-bright); }
+  .alert.warn .alert-dot { background: var(--amber); animation: blink 1s infinite; }
+  .alert.crit .alert-dot { background: var(--red); animation: blink 0.6s infinite; }
+
+  /* Panel */
+  .panel { display: flex; flex-direction: column; gap: 12px; }
+  .panel-card {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .card-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .card-title::before {
+    content: '';
+    width: 14px; height: 1px;
+    background: var(--green-dim);
+  }
+
+  /* Year buttons */
+  .year-btns { display: flex; gap: 6px; }
+  .yr-btn {
+    flex: 1;
+    padding: 8px 0;
+    border-radius: 8px;
+    border: 0.5px solid var(--border2);
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .yr-btn:hover { background: var(--surface2); color: var(--text); }
+  .yr-btn.active {
+    background: rgba(29,158,117,0.15);
+    border-color: var(--green-bright);
+    color: var(--green-pale);
+  }
+
+  /* Sliders */
+  .ctrl { margin-bottom: 14px; }
+  .ctrl:last-child { margin-bottom: 0; }
+  .ctrl-top { display: flex; justify-content: space-between; margin-bottom: 5px; }
+  .ctrl-name { font-size: 13px; color: var(--text-muted); }
+  .ctrl-readout { font-family: var(--mono); font-size: 13px; color: var(--green-pale); font-weight: 700; }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%; height: 3px;
+    background: var(--surface2);
+    border-radius: 2px;
+    outline: none;
+    border: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--green-bright);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--green-bright);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--green-bright);
+    cursor: pointer;
+    border: 2px solid var(--bg);
+  }
+
+  /* Legend */
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 0.5px solid var(--border);
+  }
+  .leg { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+  .leg-sq { width: 9px; height: 9px; border-radius: 2px; }
+
+  /* Recommendation box */
+  .reco {
+    background: var(--surface2);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.6;
+    border-left: 2px solid var(--green-dim);
+  }
+  .reco-title { color: var(--green-pale); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+
+  @media (max-width: 800px) {
+    .layout { grid-template-columns: 1fr; }
+    .metrics-bar { grid-template-columns: repeat(2,1fr); }
+    .metric-cell:nth-child(2) { border-right: none; }
+  }
+</style>
+</head>
+<body>
+<div class="root">
+
+  <div class="header">
+    <div class="logo">
+      <div class="logo-mark">AI</div>
+      <div class="logo-text">
+        <div class="logo-name">AdaptIQ</div>
+        <div class="logo-sub">Climate Adaptation Digital Twin Platform</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-badge"><span class="live-dot"></span> Simulation Active</div>
+      <div class="location-tag">3°9'28"N 101°42'6"E — Kuala Lumpur, Malaysia</div>
+    </div>
+  </div>
+
+  <div class="layout">
+
+    <!-- LEFT: Twin Visualisation -->
+    <div>
+      <div class="viewport">
+        <div class="viewport-bar">
+          <span class="vp-label">KLCC Complex — Petronas Twin Towers · Digital Twin View</span>
+          <span class="vp-coords" id="sim-year-tag">SIM YEAR: 2025</span>
+        </div>
+        <svg id="twin-canvas" viewBox="0 0 680 480" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="skyG" x1="0" y1="0" x2="0" y2="1">
+              <stop id="s1" offset="0%" stop-color="#020d0a"/>
+              <stop id="s2" offset="100%" stop-color="#061a10"/>
+            </linearGradient>
+            <linearGradient id="t1G" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#0c4a35"/>
+              <stop offset="100%" stop-color="#0F6E56"/>
+            </linearGradient>
+            <linearGradient id="t2G" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#0F6E56"/>
+              <stop offset="100%" stop-color="#0c4a35"/>
+            </linearGradient>
+            <filter id="glow">
+              <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+              <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+
+          <!-- Sky -->
+          <rect width="680" height="480" fill="url(#skyG)"/>
+
+          <!-- Grid lines (digital twin atmosphere) -->
+          <line x1="0" y1="100" x2="680" y2="100" stroke="#1D9E75" stroke-width="0.3" stroke-dasharray="4,8" opacity="0.12"/>
+          <line x1="0" y1="200" x2="680" y2="200" stroke="#1D9E75" stroke-width="0.3" stroke-dasharray="4,8" opacity="0.12"/>
+          <line x1="0" y1="300" x2="680" y2="300" stroke="#1D9E75" stroke-width="0.3" stroke-dasharray="4,8" opacity="0.12"/>
+          <line x1="170" y1="0" x2="170" y2="480" stroke="#1D9E75" stroke-width="0.3" stroke-dasharray="4,8" opacity="0.08"/>
+          <line x1="340" y1="0" x2="340" y2="480" stroke="#1D9E75" stroke-width="0.3" stroke-dasharray="4,8" opacity="0.08"/>
+          <line x1="510" y1="0" x2="510" y2="480" stroke="#1D9E75" stroke-width="0.3" stroke-dasharray="4,8" opacity="0.08"/>
+
+          <!-- Stars -->
+          <circle cx="40" cy="28" r="1.2" fill="white" opacity="0.5"/>
+          <circle cx="110" cy="45" r="1" fill="white" opacity="0.4"/>
+          <circle cx="200" cy="18" r="1.2" fill="white" opacity="0.6"/>
+          <circle cx="450" cy="30" r="1" fill="white" opacity="0.5"/>
+          <circle cx="590" cy="22" r="1.2" fill="white" opacity="0.4"/>
+          <circle cx="630" cy="55" r="1" fill="white" opacity="0.6"/>
+          <circle cx="520" cy="15" r="0.8" fill="white" opacity="0.5"/>
+          <circle cx="70" cy="70" r="0.8" fill="white" opacity="0.3"/>
+
+          <!-- Background city silhouette -->
+          <rect x="0" y="310" width="80" height="110" fill="#030e08"/>
+          <rect x="15" y="280" width="45" height="140" fill="#030e08"/>
+          <rect x="70" y="320" width="35" height="100" fill="#030e08"/>
+          <rect x="560" y="295" width="55" height="125" fill="#030e08"/>
+          <rect x="590" y="270" width="40" height="150" fill="#030e08"/>
+          <rect x="620" y="310" width="60" height="110" fill="#030e08"/>
+          <rect x="110" y="330" width="30" height="90" fill="#041208"/>
+          <rect x="145" y="345" width="22" height="75" fill="#041208"/>
+          <rect x="520" y="335" width="30" height="85" fill="#041208"/>
+          <rect x="555" y="350" width="20" height="70" fill="#041208"/>
+
+          <!-- Window dots on bg buildings -->
+          <rect x="22" y="290" width="3" height="2" fill="#1D9E75" opacity="0.3"/>
+          <rect x="30" y="290" width="3" height="2" fill="#1D9E75" opacity="0.3"/>
+          <rect x="22" y="300" width="3" height="2" fill="#1D9E75" opacity="0.2"/>
+          <rect x="596" y="280" width="3" height="2" fill="#1D9E75" opacity="0.3"/>
+          <rect x="604" y="280" width="3" height="2" fill="#1D9E75" opacity="0.2"/>
+
+          <!-- Ground -->
+          <rect id="ground" x="0" y="400" width="680" height="80" fill="#020d08"/>
+
+          <!-- Podium / KLCC base -->
+          <rect x="165" y="380" width="350" height="25" fill="#041a0e" rx="3"/>
+          <rect x="175" y="374" width="330" height="10" fill="#0F6E56" rx="2" opacity="0.25"/>
+
+          <!-- Flood water -->
+          <rect id="flood-rect" x="0" y="450" width="680" height="30" fill="#0a3a5e" opacity="0" rx="0"/>
+          <rect id="flood-shimmer" x="0" y="448" width="680" height="4" fill="#1a6090" opacity="0"/>
+
+          <!-- TOWER 1 -->
+          <g id="tower1-g">
+            <rect x="215" y="95" width="100" height="290" fill="url(#t1G)" rx="3"/>
+            <!-- Floor lines -->
+            <line x1="219" y1="110" x2="311" y2="110" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="122" x2="311" y2="122" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="134" x2="311" y2="134" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="146" x2="311" y2="146" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="158" x2="311" y2="158" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="170" x2="311" y2="170" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="182" x2="311" y2="182" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="194" x2="311" y2="194" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="206" x2="311" y2="206" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="218" x2="311" y2="218" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="230" x2="311" y2="230" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="242" x2="311" y2="242" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="254" x2="311" y2="254" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="266" x2="311" y2="266" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="278" x2="311" y2="278" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="290" x2="311" y2="290" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="302" x2="311" y2="302" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="314" x2="311" y2="314" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="326" x2="311" y2="326" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="338" x2="311" y2="338" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="350" x2="311" y2="350" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="219" y1="362" x2="311" y2="362" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <!-- Vertical wire lines -->
+            <line x1="243" y1="95" x2="243" y2="385" stroke="white" stroke-width="0.4" opacity="0.05"/>
+            <line x1="265" y1="95" x2="265" y2="385" stroke="white" stroke-width="0.4" opacity="0.05"/>
+            <line x1="287" y1="95" x2="287" y2="385" stroke="white" stroke-width="0.4" opacity="0.05"/>
+            <!-- Skybridge left side -->
+            <rect x="315" y="220" width="40" height="12" fill="#085041" rx="2"/>
+            <!-- Spire -->
+            <polygon points="265,95 260,14 270,14" fill="#5DCAA5" opacity="0.95"/>
+            <line x1="265" y1="14" x2="265" y2="4" stroke="#9FE1CB" stroke-width="2.5"/>
+            <circle cx="265" cy="4" r="2" fill="#9FE1CB" filter="url(#glow)"/>
+          </g>
+
+          <!-- TOWER 2 -->
+          <g id="tower2-g">
+            <rect x="365" y="95" width="100" height="290" fill="url(#t2G)" rx="3"/>
+            <line x1="369" y1="110" x2="461" y2="110" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="122" x2="461" y2="122" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="134" x2="461" y2="134" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="146" x2="461" y2="146" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="158" x2="461" y2="158" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="170" x2="461" y2="170" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="182" x2="461" y2="182" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="194" x2="461" y2="194" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="206" x2="461" y2="206" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="218" x2="461" y2="218" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="230" x2="461" y2="230" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="242" x2="461" y2="242" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="254" x2="461" y2="254" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="266" x2="461" y2="266" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="278" x2="461" y2="278" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="290" x2="461" y2="290" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="302" x2="461" y2="302" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="314" x2="461" y2="314" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="326" x2="461" y2="326" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="338" x2="461" y2="338" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="350" x2="461" y2="350" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="369" y1="362" x2="461" y2="362" stroke="white" stroke-width="0.6" opacity="0.07"/>
+            <line x1="393" y1="95" x2="393" y2="385" stroke="white" stroke-width="0.4" opacity="0.05"/>
+            <line x1="415" y1="95" x2="415" y2="385" stroke="white" stroke-width="0.4" opacity="0.05"/>
+            <line x1="437" y1="95" x2="437" y2="385" stroke="white" stroke-width="0.4" opacity="0.05"/>
+            <polygon points="415,95 410,14 420,14" fill="#5DCAA5" opacity="0.95"/>
+            <line x1="415" y1="14" x2="415" y2="4" stroke="#9FE1CB" stroke-width="2.5"/>
+            <circle cx="415" cy="4" r="2" fill="#9FE1CB" filter="url(#glow)"/>
+          </g>
+
+          <!-- Skybridge -->
+          <rect x="315" y="216" width="50" height="16" fill="#052e1e" rx="3"/>
+          <rect x="317" y="218" width="46" height="12" fill="#085041" rx="2"/>
+          <line x1="315" y1="224" x2="365" y2="224" stroke="#1D9E75" stroke-width="0.8" opacity="0.6"/>
+
+          <!-- Heat overlay -->
+          <rect id="heat-layer" x="180" y="60" width="330" height="340" fill="#D85A30" opacity="0" rx="6"/>
+
+          <!-- Storm overlay -->
+          <rect id="storm-layer" x="0" y="0" width="680" height="480" fill="#050510" opacity="0" rx="0"/>
+
+          <!-- Stress markers -->
+          <g id="stress-g" opacity="0">
+            <circle cx="265" cy="220" r="7" fill="#E24B4A" opacity="0.95"/>
+            <circle cx="415" cy="240" r="7" fill="#E24B4A" opacity="0.95"/>
+            <circle cx="265" cy="310" r="6" fill="#EF9F27" opacity="0.95"/>
+            <circle cx="415" cy="290" r="6" fill="#EF9F27" opacity="0.95"/>
+            <circle cx="265" cy="160" r="5" fill="#EF9F27" opacity="0.8"/>
+            <text x="278" y="225" fill="#FCEBEB" font-size="10" font-family="'Space Mono',monospace">CRIT</text>
+            <text x="428" y="245" fill="#FCEBEB" font-size="10" font-family="'Space Mono',monospace">CRIT</text>
+            <text x="278" y="315" fill="#FAEEDA" font-size="10" font-family="'Space Mono',monospace">WARN</text>
+            <text x="428" y="295" fill="#FAEEDA" font-size="10" font-family="'Space Mono',monospace">WARN</text>
+          </g>
+
+          <!-- IoT sensor pulses -->
+          <circle cx="228" cy="160" r="3.5" fill="#1D9E75" opacity="0.85"/>
+          <circle cx="228" cy="240" r="3.5" fill="#1D9E75" opacity="0.85"/>
+          <circle cx="228" cy="320" r="3.5" fill="#1D9E75" opacity="0.85"/>
+          <circle cx="452" cy="160" r="3.5" fill="#1D9E75" opacity="0.85"/>
+          <circle cx="452" cy="240" r="3.5" fill="#1D9E75" opacity="0.85"/>
+          <circle cx="452" cy="320" r="3.5" fill="#1D9E75" opacity="0.85"/>
+          <circle cx="340" cy="200" r="3.5" fill="#5DCAA5" opacity="0.6"/>
+
+          <!-- Scan lines on towers (digital overlay) -->
+          <rect x="215" y="95" width="100" height="290" fill="none" stroke="#1D9E75" stroke-width="0.8" rx="3" opacity="0.3"/>
+          <rect x="365" y="95" width="100" height="290" fill="none" stroke="#1D9E75" stroke-width="0.8" rx="3" opacity="0.3"/>
+
+          <!-- Tower labels -->
+          <text x="265" y="400" fill="#2f6b50" font-size="11" font-family="'Space Mono',monospace" text-anchor="middle">TOWER 1</text>
+          <text x="415" y="400" fill="#2f6b50" font-size="11" font-family="'Space Mono',monospace" text-anchor="middle">TOWER 2</text>
+
+          <!-- Flood label -->
+          <text id="flood-txt" x="340" y="465" fill="#5DCAA5" font-size="11" font-family="'Space Mono',monospace" text-anchor="middle" opacity="0">SEA LEVEL +0.0m</text>
+
+          <!-- Year badge -->
+          <rect x="12" y="12" width="80" height="26" fill="#0F6E56" rx="6" opacity="0.9"/>
+          <text id="yr-badge" x="52" y="29" fill="#9FE1CB" font-size="13" font-family="'Space Mono',monospace" text-anchor="middle" font-weight="700">2025</text>
+
+          <!-- Temp badge -->
+          <rect x="572" y="12" width="96" height="26" fill="#020d08" rx="6" opacity="0.9" stroke="#1D9E75" stroke-width="0.5"/>
+          <text id="temp-badge" x="620" y="29" fill="#9FE1CB" font-size="11" font-family="'Space Mono',monospace" text-anchor="middle">27°C · 80%RH</text>
+        </svg>
+
+        <!-- Metrics bar -->
+        <div class="metrics-bar">
+          <div class="metric-cell">
+            <div class="metric-lbl">Structural risk</div>
+            <div class="metric-val c-ok" id="m-risk">Low</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-lbl">Flood depth</div>
+            <div class="metric-val c-ok" id="m-flood">0.0m</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-lbl">Heat stress</div>
+            <div class="metric-val c-ok" id="m-heat">None</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-lbl">Retrofit urgency</div>
+            <div class="metric-val c-ok" id="m-retro">None</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Alert bar -->
+      <div class="alert ok" id="alert-bar" style="margin-top:12px;">
+        <span class="alert-dot"></span>
+        <span id="alert-txt">All systems nominal — no climate stress detected</span>
+      </div>
+
+      <!-- Recommendation -->
+      <div class="reco" id="reco-box" style="margin-top:10px;">
+        <div class="reco-title">AI Recommendation</div>
+        <span id="reco-txt">No immediate action required. Continue routine structural monitoring.</span>
+      </div>
+
+    </div>
+
+    <!-- RIGHT: Controls -->
+    <div class="panel">
+
+      <div class="panel-card">
+        <div class="card-title">Simulation timeline</div>
+        <div class="year-btns">
+          <button class="yr-btn active" onclick="setYear(2025,this)">2025</button>
+          <button class="yr-btn" onclick="setYear(2040,this)">2040</button>
+          <button class="yr-btn" onclick="setYear(2070,this)">2070</button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">Temperature</div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span class="ctrl-name">Surface temp rise</span><span class="ctrl-readout" id="out-temp">+0.0°C</span></div>
+          <input type="range" min="0" max="6" step="0.5" value="0" id="sl-temp" oninput="sim()">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span class="ctrl-name">Humidity</span><span class="ctrl-readout" id="out-hum">80%</span></div>
+          <input type="range" min="60" max="100" step="1" value="80" id="sl-hum" oninput="sim()">
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">Sea level & flooding</div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span class="ctrl-name">Sea level rise</span><span class="ctrl-readout" id="out-sea">+0.0m</span></div>
+          <input type="range" min="0" max="5" step="0.1" value="0" id="sl-sea" oninput="sim()">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span class="ctrl-name">Flood intensity</span><span class="ctrl-readout" id="out-flood">None</span></div>
+          <input type="range" min="0" max="3" step="1" value="0" id="sl-flood" oninput="sim()">
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">Extreme weather</div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span class="ctrl-name">Storm intensity</span><span class="ctrl-readout" id="out-storm">None</span></div>
+          <input type="range" min="0" max="4" step="1" value="0" id="sl-storm" oninput="sim()">
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="leg"><div class="leg-sq" style="background:#1D9E75"></div>IoT sensor node</div>
+    <div class="leg"><div class="leg-sq" style="background:#E24B4A"></div>Critical stress zone</div>
+    <div class="leg"><div class="leg-sq" style="background:#EF9F27"></div>Warning zone</div>
+    <div class="leg"><div class="leg-sq" style="background:#0a3a5e"></div>Flood inundation</div>
+    <div class="leg"><div class="leg-sq" style="background:#D85A30"></div>Thermal stress</div>
+    <div class="leg"><div class="leg-sq" style="background:#5DCAA5"></div>Digital twin wireframe</div>
+  </div>
+
+</div>
+
+<script>
+  let curYear = 2025;
+
+  function setYear(y, btn) {
+    curYear = y;
+    document.querySelectorAll('.yr-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const p = {
+      2025: {temp:0, hum:80, sea:0, flood:0, storm:0},
+      2040: {temp:1.5, hum:87, sea:0.8, flood:1, storm:1},
+      2070: {temp:3.5, hum:94, sea:2.6, flood:2, storm:3}
+    }[y];
+    document.getElementById('sl-temp').value = p.temp;
+    document.getElementById('sl-hum').value = p.hum;
+    document.getElementById('sl-sea').value = p.sea;
+    document.getElementById('sl-flood').value = p.flood;
+    document.getElementById('sl-storm').value = p.storm;
+    sim();
+  }
+
+  function sim() {
+    const temp = parseFloat(document.getElementById('sl-temp').value);
+    const hum = parseInt(document.getElementById('sl-hum').value);
+    const sea = parseFloat(document.getElementById('sl-sea').value);
+    const flood = parseInt(document.getElementById('sl-flood').value);
+    const storm = parseInt(document.getElementById('sl-storm').value);
+
+    const fLabels = ['None','Moderate','Severe','Extreme'];
+    const sLabels = ['None','Cat 1','Cat 2','Cat 3','Cat 4'];
+    document.getElementById('out-temp').textContent = '+' + temp.toFixed(1) + '°C';
+    document.getElementById('out-hum').textContent = hum + '%';
+    document.getElementById('out-sea').textContent = '+' + sea.toFixed(1) + 'm';
+    document.getElementById('out-flood').textContent = fLabels[flood];
+    document.getElementById('out-storm').textContent = sLabels[storm];
+
+    document.getElementById('yr-badge').textContent = curYear;
+    document.getElementById('sim-year-tag').textContent = 'SIM YEAR: ' + curYear;
+    document.getElementById('temp-badge').textContent = (27 + temp).toFixed(0) + '°C · ' + hum + '%RH';
+
+    document.getElementById('heat-layer').setAttribute('opacity', Math.min(temp/6*0.38,0.38));
+    document.getElementById('storm-layer').setAttribute('opacity', Math.min(storm/4*0.45,0.45));
+
+    const fy = 450 - flood*22 - sea*12;
+    const fh = flood*22 + sea*12 + 30;
+    const fo = (flood>0||sea>0.5) ? Math.min(0.28+flood*0.18+sea*0.06,0.8) : 0;
+    document.getElementById('flood-rect').setAttribute('y', fy);
+    document.getElementById('flood-rect').setAttribute('height', fh);
+    document.getElementById('flood-rect').setAttribute('opacity', fo);
+    document.getElementById('flood-shimmer').setAttribute('y', fy-2);
+    document.getElementById('flood-shimmer').setAttribute('opacity', fo>0?fo*0.7:0);
+
+    const ft = document.getElementById('flood-txt');
+    if(sea>0){ft.setAttribute('opacity','1');ft.textContent='SEA LEVEL +'+sea.toFixed(1)+'m';}
+    else{ft.setAttribute('opacity','0');}
+
+    const sky = {
+      normal:['#020d0a','#061a10'],
+      heat:['#1a0804','#2e1008'],
+      storm:['#04040e','#080818']
+    };
+    const sc = storm>=3?sky.storm:(temp>=3?sky.heat:sky.normal);
+    document.getElementById('s1').setAttribute('stop-color',sc[0]);
+    document.getElementById('s2').setAttribute('stop-color',sc[1]);
+
+    const risk = temp*1.2 + sea*2.2 + flood*2.8 + storm*1.6;
+    document.getElementById('stress-g').setAttribute('opacity', risk>6?'1':'0');
+
+    let riskLbl,heatLbl,retroLbl,floodLbl,alertCls,alertTxt,recoTxt;
+    const floodDepth = sea.toFixed(1)+'m';
+
+    if(risk<3){
+      riskLbl='Low'; heatLbl=temp<1?'None':'Mild'; retroLbl='None'; floodLbl=floodDepth;
+      alertCls='ok'; alertTxt='All systems nominal — no climate stress detected';
+      recoTxt='No immediate action required. Continue routine structural monitoring.';
+    } else if(risk<7){
+      riskLbl='Moderate'; heatLbl=temp<2?'Mild':'Moderate'; retroLbl='Planned'; floodLbl=floodDepth;
+      alertCls='warn'; alertTxt='Elevated risk — monitor thermal expansion joints and drainage systems';
+      recoTxt='Inspect facade seals and waterproof membrane on lower floors. Plan HVAC capacity review within 12 months.';
+    } else if(risk<13){
+      riskLbl='High'; heatLbl='Severe'; retroLbl='Urgent'; floodLbl=floodDepth;
+      alertCls='warn'; alertTxt='High risk — structural expansion and foundation stress detected';
+      recoTxt='Immediate waterproofing retrofit recommended for basement and podium levels. Thermal insulation upgrade required on south and west facades.';
+    } else {
+      riskLbl='Critical'; heatLbl='Critical'; retroLbl='Immediate'; floodLbl=floodDepth;
+      alertCls='crit'; alertTxt='CRITICAL — structural integrity at risk, evacuation protocol advised';
+      recoTxt='CRITICAL: Initiate emergency structural assessment. Activate flood barriers. Deploy heat mitigation protocol for all occupied floors.';
+    }
+
+    const setMetric = (id, val, level) => {
+      const el = document.getElementById(id);
+      el.textContent = val;
+      el.className = 'metric-val ' + (level==='ok'?'c-ok':level==='warn'?'c-warn':'c-crit');
+    };
+    const lvl = (v,t1,t2) => v<t1?'ok':v<t2?'warn':'crit';
+    setMetric('m-risk', riskLbl, lvl(risk,3,7));
+    setMetric('m-flood', floodLbl, lvl(sea,1,2.5));
+    setMetric('m-heat', heatLbl, lvl(temp,1,3));
+    setMetric('m-retro', retroLbl, retroLbl==='None'?'ok':retroLbl==='Planned'?'warn':'crit');
+
+    const ab = document.getElementById('alert-bar');
+    ab.className = 'alert '+alertCls;
+    document.getElementById('alert-txt').textContent = alertTxt;
+    document.getElementById('reco-txt').textContent = recoTxt;
+  }
+</script>
+</body>
+</html>
